@@ -1,0 +1,33 @@
+#!/usr/bin/python3
+"""Publish the exact V4L2 fraction PipeWire/Chrome can negotiate (30/1)."""
+import fcntl
+import os
+import struct
+import time
+
+# Linux videodev2.h: struct v4l2_streamparm is 204 bytes, CAPTURE type=1.
+VIDIOC_QUERYCAP = 0x80685600
+VIDIOC_S_PARM = 0xc0cc5616
+VIDIOC_G_PARM = 0xc0cc5615
+for attempt in range(50):
+    try:
+        with open('/dev/video50', 'r+b', buffering=0) as device:
+            caps = bytearray(104)
+            fcntl.ioctl(device, VIDIOC_QUERYCAP, caps)
+            device_caps = struct.unpack_from('I', caps, 88)[0]
+            if not device_caps & 1:
+                raise RuntimeError('producer has not exposed capture yet')
+            parm = bytearray(204)
+            struct.pack_into('I', parm, 0, 1)
+            struct.pack_into('II', parm, 12, 1, 30)
+            fcntl.ioctl(device, VIDIOC_S_PARM, parm)
+            time.sleep(0.15)
+            fcntl.ioctl(device, VIDIOC_G_PARM, parm)
+            if struct.unpack_from('II', parm, 12) == (1, 30):
+                print('Samsung loopback ready: exact 30/1 fps for PipeWire/Chrome')
+                break
+    except (OSError, RuntimeError):
+        pass
+    time.sleep(0.1)
+else:
+    raise SystemExit('Could not normalize loopback frame rate; refusing unready camera')

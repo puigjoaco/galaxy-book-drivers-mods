@@ -1,0 +1,15 @@
+Package: gstreamer1.0-icamera libcamhal-common libcamhal-ipu7x libcamhal-ipu7x-common libcamhal0 libgsticamerainterface-1.0-1 libia-aic-ipu7x0 libia-aiq-v1-ipu7x0 libia-aiqb-parser-ipu7x0 libia-bcomp-ipu7x0 libia-cca-ipu7x0 libia-ccat-ipu7x0 libia-cmc-parser-ipu7x0 libia-coordinate-ipu7x0 libia-dvs-ipu7x0 libia-emd-decoder-ipu7x0 libia-exc-ipu7x0 libia-lard-ipu7x0 libia-log-ipu7x0 libia-mkn-ipu7x0 libia-nvm-ipu7x0
+Pin: release o=LP-PPA-oem-solutions-group-intel-ipu7
+Pin-Priority: 500
+
+Package: *
+Pin: release o=LP-PPA-oem-solutions-group-intel-ipu7
+Pin-Priority: -1
+
+Package: gstreamer1.0-icamera libcamhal-common libcamhal-ipu7x libcamhal-ipu7x-common libcamhal0 libgsticamerainterface-1.0-1 libia-aic-ipu7x0 libia-aiq-v1-ipu7x0 libia-aiqb-parser-ipu7x0 libia-bcomp-ipu7x0 libia-cca-ipu7x0 libia-ccat-ipu7x0 libia-cmc-parser-ipu7x0 libia-coordinate-ipu7x0 libia-dvs-ipu7x0 libia-emd-decoder-ipu7x0 libia-exc-ipu7x0 libia-lard-ipu7x0 libia-log-ipu7x0 libia-mkn-ipu7x0 libia-nvm-ipu7x0
+Pin: release o=LP-PPA-oem-solutions-group-intel-ipu6
+Pin-Priority: 500
+
+Package: *
+Pin: release o=LP-PPA-oem-solutions-group-intel-ipu6
+Pin-Priority: -1

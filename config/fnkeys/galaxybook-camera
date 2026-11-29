@@ -1,0 +1,3 @@
+# Fn+F11 camera key on Samsung Galaxy Book (unknown to samsung-galaxybook driver)
+event=samsung-galaxybook SAM0430:00 0000006f
+action=/usr/local/bin/galaxybook-camera-toggle

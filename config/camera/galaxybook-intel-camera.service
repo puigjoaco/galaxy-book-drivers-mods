@@ -1,0 +1,25 @@
+[Unit]
+Description=Samsung OV02E10 Intel IPU7 on-demand camera
+After=systemd-logind.service
+ConditionPathExists=/etc/wireplumber/wireplumber.conf.d/80-galaxybook-intel-camera.conf
+
+[Service]
+Type=simple
+Environment=CAMERA_CFG_PATH=/etc/camera/galaxybook-intel/
+ExecStartPre=/usr/sbin/modprobe intel_ipu7_psys
+ExecStartPre=/usr/sbin/modprobe v4l2loopback
+ExecStart=/usr/bin/v4l2-relayd -i "icamerasrc device-name=ov02e10-uf buffer-count=7 ! video/x-raw,format=NV12,width=1920,height=1080,framerate=30/1 ! videoflip method=rotate-180" -o "appsrc name=appsrc caps=video/x-raw,format=NV12,width=1920,height=1080,framerate=30/1 ! videoconvert ! video/x-raw,format=YUY2 ! v4l2sink name=v4l2sink device=/dev/video50"
+ExecStartPost=/etc/galaxybook-camera/normalize-loopback-rate
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=10
+PrivateNetwork=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+
+[Install]
+WantedBy=multi-user.target

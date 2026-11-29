@@ -1,0 +1,4 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+set -euo pipefail
+exec sudo /usr/local/lib/galaxybook-linux/uninstall.sh --only camera "$@"

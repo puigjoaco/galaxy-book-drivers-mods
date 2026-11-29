@@ -1,0 +1,49 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+set -euo pipefail
+policy=/etc/wireplumber/wireplumber.conf.d/80-galaxybook-intel-camera.conf
+state=/var/lib/galaxybook-linux
+mode=${1:-status}
+case "$mode" in
+    status)
+        if [[ -f $policy ]]; then echo 'Mode: Intel'; else echo 'Mode: libcamera'; fi
+        systemctl is-active galaxybook-intel-camera.service || true
+        exit 0;;
+    intel|libcamera) ;;
+    *) echo 'Usage: galaxybook-camera-mode [intel|libcamera|status]' >&2; exit 2;;
+esac
+if [[ $EUID != 0 ]]; then exec sudo -- "$0" "$@"; fi
+[[ -d $state/camera ]] || { echo 'Install the camera component first.' >&2; exit 1; }
+exec 9>"$state/lock"
+flock -n 9 || { echo 'Another installer or mode switch is running.' >&2; exit 1; }
+# shellcheck source=lib/session.sh
+source /usr/local/lib/galaxybook-linux/session.sh
+graphical_session || { echo 'No unambiguous active local graphical session on seat0.' >&2; exit 1; }
+# The policy is only ever a copy of the packaged file; refuse to discard local edits.
+if [[ -f $policy ]] && ! cmp -s /etc/galaxybook-camera/intel-wireplumber.conf "$policy"; then
+    echo "Locally modified: $policy; preserve/resolve it before switching modes." >&2; exit 1
+fi
+as_user() {
+    runuser -u "$user" -- env XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" "$@"
+}
+if [[ $mode == libcamera ]]; then
+    [[ $(dpkg-query -W -f='${Version}' libcamera0.7 2>/dev/null) == 0.7.0-1ubuntu2+galaxybook1 ]] || {
+        echo 'Install the libcamera component before selecting its software ISP.' >&2; exit 1;
+    }
+    systemctl disable --now galaxybook-intel-camera.service
+    rm -f "$policy"
+    if [[ -e /sys/class/video4linux/video50/name && $(cat /sys/class/video4linux/video50/name) == 'Samsung Intel Camera' ]]; then
+        if ! fuser /dev/video50 >/dev/null 2>&1; then modprobe -r v4l2loopback; fi
+    fi
+    as_user systemctl --user restart pipewire wireplumber
+    echo 'libcamera mode: choose Built-in Front Camera.'
+else
+    systemctl stop galaxybook-intel-camera.service
+    install -D -m644 /etc/galaxybook-camera/intel-wireplumber.conf "$policy"
+    as_user systemctl --user restart pipewire wireplumber
+    systemctl enable --now galaxybook-intel-camera.service
+    as_user systemctl --user restart wireplumber
+    echo 'Intel mode: choose Samsung Intel Camera.'
+fi
+printf '%s\n' "$mode" > "$state/camera/mode"
+echo 'Close and reopen camera apps. The mode switch briefly reconnects audio.'

@@ -1,0 +1,250 @@
+diff --git a/src/ipa/libipa/camera_sensor_helper.cpp b/src/ipa/libipa/camera_sensor_helper.cpp
+index e3e3e53..cec9ba2 100644
+--- a/src/ipa/libipa/camera_sensor_helper.cpp
++++ b/src/ipa/libipa/camera_sensor_helper.cpp
+@@ -653,6 +653,19 @@ public:
+ };
+ REGISTER_CAMERA_SENSOR_HELPER("imx708", CameraSensorHelperImx708)
+ 
++/* Initial support follows Marcel Berger's 2026-04-26 libcamera-devel patch.
++ * Register 0x10 is unity gain; the model still needs datasheet validation.
++ */
++class CameraSensorHelperOv02e10 : public CameraSensorHelper
++{
++public:
++	CameraSensorHelperOv02e10()
++	{
++		gain_ = AnalogueGainLinear{ 1, 0, 0, 16 };
++	}
++};
++REGISTER_CAMERA_SENSOR_HELPER("ov02e10", CameraSensorHelperOv02e10)
++
+ class CameraSensorHelperOv2685 : public CameraSensorHelper
+ {
+ public:
+diff --git a/src/libcamera/pipeline/simple/simple.cpp b/src/libcamera/pipeline/simple/simple.cpp
+index 4a0b9f5..fcdfb24 100644
+--- a/src/libcamera/pipeline/simple/simple.cpp
++++ b/src/libcamera/pipeline/simple/simple.cpp
+@@ -1538,6 +1538,16 @@ int SimplePipelineHandler::configure(Camera *camera, CameraConfiguration *c)
+ 		videoFormat = cfgBayer.toV4L2PixelFormat();
+ 	}
+ 
++	/* Use the IPU7's unpacked RAW10 output for this sensor. This avoids
++	 * the packed Bayer shader's loss of precision and padding artifacts.
++	 */
++	if (data->swIsp_ && data->sensor_->model() == "ov02e10" &&
++	    std::none_of(config->begin(), config->end(), isRaw)) {
++		BayerFormat bayer = BayerFormat::fromV4L2PixelFormat(videoFormat);
++		bayer.packing = BayerFormat::Packing::None;
++		videoFormat = bayer.toV4L2PixelFormat();
++	}
++
+ 	V4L2DeviceFormat captureFormat;
+ 	captureFormat.fourcc = videoFormat;
+ 	captureFormat.size = pipeConfig->captureSize;
+@@ -1584,6 +1594,14 @@ int SimplePipelineHandler::configure(Camera *camera, CameraConfiguration *c)
+ 
+ 	StreamConfiguration inputCfg;
+ 	inputCfg.pixelFormat = videoFormat.toPixelFormat();
++	/* Keep the kernel link codes matched, but interpret flipped OV02E10
++	 * samples using the actual CFA layout. Its driver reports a fixed code.
++	 */
++	if (data->swIsp_ && data->sensor_->model() == "ov02e10") {
++		BayerFormat bayer = BayerFormat::fromPixelFormat(inputCfg.pixelFormat);
++		bayer.order = data->sensor_->bayerOrder(config->combinedTransform());
++		inputCfg.pixelFormat = bayer.toPixelFormat();
++	}
+ 	inputCfg.size = pipeConfig->captureSize;
+ 	inputCfg.stride = captureFormat.planes[0].bpl;
+ 	inputCfg.bufferCount = kNumInternalBuffers;
+diff --git a/src/libcamera/sensor/camera_sensor_legacy.cpp b/src/libcamera/sensor/camera_sensor_legacy.cpp
+index 39c3420..de9f1b0 100644
+--- a/src/libcamera/sensor/camera_sensor_legacy.cpp
++++ b/src/libcamera/sensor/camera_sensor_legacy.cpp
+@@ -6,6 +6,7 @@
+  */
+ 
+ #include <algorithm>
++#include <fstream>
+ #include <cmath>
+ #include <float.h>
+ #include <iomanip>
+@@ -599,6 +600,19 @@ int CameraSensorLegacy::initProperties()
+ 	if (rotationControl != controls.end()) {
+ 		int32_t propertyValue = rotationControl->second.def().get<int32_t>();
+ 
++		/* Local firmware quirk: the front module is mounted upside down. */
++		if (model_ == "ov02e10" && propertyValue == 0) {
++			std::ifstream vendorFile("/sys/class/dmi/id/sys_vendor");
++			std::ifstream productFile("/sys/class/dmi/id/product_name");
++			std::string vendor, product;
++			std::getline(vendorFile, vendor);
++			std::getline(productFile, product);
++			if (vendor == "SAMSUNG ELECTRONICS CO., LTD." && product == "960XHA") {
++				propertyValue = 180;
++				LOG(CameraSensor, Info) << "Applying Galaxy Book 960XHA rotation quirk";
++			}
++		}
++
+ 		/*
+ 		 * Cache the Transform associated with the camera mounting
+ 		 * rotation for later use in computeTransform().
+@@ -980,6 +994,13 @@ BayerFormat::Order CameraSensorLegacy::bayerOrder(Transform t) const
+ 	 * Apply the transform to the native (i.e. untransformed) Bayer order,
+ 	 * using the rest of the Bayer format supplied by the caller.
+ 	 */
++	/* Raw captures on OV02E10 show that vertical flipping preserves CFA
++	 * phase, while horizontal flipping changes it. The driver flags both
++	 * controls MODIFY_LAYOUT, so discard only VFlip for CFA computation.
++	 */
++	if (model_ == "ov02e10")
++		t &= ~Transform::VFlip;
++
+ 	return bayerFormat_->transform(t).order;
+ }
+ 
+diff --git a/src/libcamera/sensor/camera_sensor_properties.cpp b/src/libcamera/sensor/camera_sensor_properties.cpp
+index b217363..8cb7834 100644
+--- a/src/libcamera/sensor/camera_sensor_properties.cpp
++++ b/src/libcamera/sensor/camera_sensor_properties.cpp
+@@ -325,6 +325,20 @@ const CameraSensorProperties *CameraSensorProperties::get(const std::string &sen
+ 				.hblankDelay = 3
+ 			},
+ 		} },
++		/* OV02E product brief: 1.12um pixels; initial delays from Intel HAL. */
++		{ "ov02e10", {
++			.unitCellSize = { 1120, 1120 },
++			.testPatternModes = {
++				{ controls::draft::TestPatternModeOff, 0 },
++				{ controls::draft::TestPatternModeColorBars, 1 },
++			},
++			.sensorDelays = {
++				.exposureDelay = 2,
++				.gainDelay = 2,
++				.vblankDelay = 2,
++				.hblankDelay = 2
++			},
++		} },
+ 		{ "ov2685", {
+ 			.unitCellSize = { 1750, 1750 },
+ 			.testPatternModes = {
+diff --git a/src/libcamera/sensor/camera_sensor_raw.cpp b/src/libcamera/sensor/camera_sensor_raw.cpp
+index 81d8985..771028f 100644
+--- a/src/libcamera/sensor/camera_sensor_raw.cpp
++++ b/src/libcamera/sensor/camera_sensor_raw.cpp
+@@ -6,6 +6,7 @@
+  */
+ 
+ #include <algorithm>
++#include <fstream>
+ #include <cmath>
+ #include <float.h>
+ #include <iomanip>
+@@ -606,6 +607,19 @@ int CameraSensorRaw::initProperties()
+ 	if (rotationControl != controls.end()) {
+ 		int32_t propertyValue = rotationControl->second.def().get<int32_t>();
+ 
++		/* Local firmware quirk: the front module is mounted upside down. */
++		if (model_ == "ov02e10" && propertyValue == 0) {
++			std::ifstream vendorFile("/sys/class/dmi/id/sys_vendor");
++			std::ifstream productFile("/sys/class/dmi/id/product_name");
++			std::string vendor, product;
++			std::getline(vendorFile, vendor);
++			std::getline(productFile, product);
++			if (vendor == "SAMSUNG ELECTRONICS CO., LTD." && product == "960XHA") {
++				propertyValue = 180;
++				LOG(CameraSensor, Info) << "Applying Galaxy Book 960XHA rotation quirk";
++			}
++		}
++
+ 		/*
+ 		 * Cache the Transform associated with the camera mounting
+ 		 * rotation for later use in computeTransform().
+diff --git a/src/libcamera/software_isp/debayer_egl.cpp b/src/libcamera/software_isp/debayer_egl.cpp
+index 4d0caa6..9c90e6e 100644
+--- a/src/libcamera/software_isp/debayer_egl.cpp
++++ b/src/libcamera/software_isp/debayer_egl.cpp
+@@ -9,6 +9,7 @@
+ 
+ #include "debayer_egl.h"
+ 
++#include <algorithm>
+ #include <cmath>
+ #include <stdlib.h>
+ #include <time.h>
+@@ -18,6 +19,7 @@
+ #include <libcamera/formats.h>
+ 
+ #include "../glsl_shaders.h"
++#include "libcamera/internal/global_configuration.h"
+ 
+ namespace libcamera {
+ 
+@@ -37,6 +39,8 @@ namespace libcamera {
+ DebayerEGL::DebayerEGL(std::unique_ptr<SwStatsCpu> stats, const GlobalConfiguration &configuration)
+ 	: Debayer(configuration), stats_(std::move(stats))
+ {
++	spatialDenoise_ = configuration.option<bool>(
++		{ "software_isp", "spatial_denoise" }).value_or(false);
+ }
+ 
+ DebayerEGL::~DebayerEGL()
+@@ -511,8 +515,42 @@ int DebayerEGL::debayerGPU(MappedFrameBuffer &in, int out_fd, DebayerParams &par
+ 	/* eGL context switch */
+ 	egl_.makeCurrent();
+ 
++	uint8_t *textureData = in.planes()[0].data();
++	/* Optional, bounded same-colour RAW10 smoothing. Never modify DMA data.
++	 * Reject neighbours across strong edges; keep the original border and
++	 * padding, and only access the active pixel rectangle.
++	 */
++	if (spatialDenoise_ && inputConfig_.bpp == 16 && bytesPerPixel_ == 2 &&
++	    width_ >= 5 && height_ >= 5 &&
++	    in.planes()[0].size() >= static_cast<size_t>(inputConfig_.stride) * height_) {
++		const unsigned int stride = inputConfig_.stride / 2;
++		const uint16_t *source = reinterpret_cast<const uint16_t *>(textureData);
++		denoiseInput_.assign(source, source + static_cast<size_t>(stride) * height_);
++		source = denoiseInput_.data();
++		denoiseBuffer_.assign(source, source + static_cast<size_t>(stride) * height_);
++		for (unsigned int y = 2; y + 2 < height_; ++y) {
++			for (unsigned int x = 2; x + 2 < width_; ++x) {
++				const size_t offset = static_cast<size_t>(y) * stride + x;
++				const int center = source[offset];
++				unsigned int sum = center * 2, weight = 2;
++				const int neighbours[] = {
++					source[offset - 2], source[offset + 2],
++					source[offset - 2 * stride], source[offset + 2 * stride]
++				};
++				for (int value : neighbours) {
++					if (std::abs(value - center) < 64) {
++						sum += value;
++						++weight;
++					}
++				}
++				denoiseBuffer_[offset] = (sum + weight / 2) / weight;
++			}
++		}
++		textureData = reinterpret_cast<uint8_t *>(denoiseBuffer_.data());
++	}
++
+ 	/* Create a standard texture input */
+-	egl_.createTexture2D(*eglImageBayerIn_, glFormat_, inputConfig_.stride / bytesPerPixel_, height_, in.planes()[0].data());
++	egl_.createTexture2D(*eglImageBayerIn_, glFormat_, inputConfig_.stride / bytesPerPixel_, height_, textureData);
+ 
+ 	/* Generate the output render framebuffer as render to texture */
+ 	egl_.createOutputDMABufTexture2D(*eglImageBayerOut_, out_fd);
+diff --git a/src/libcamera/software_isp/debayer_egl.h b/src/libcamera/software_isp/debayer_egl.h
+index cfbaf8e..cbe4687 100644
+--- a/src/libcamera/software_isp/debayer_egl.h
++++ b/src/libcamera/software_isp/debayer_egl.h
+@@ -118,6 +118,9 @@ private:
+ 	GLint glFormat_;
+ 	unsigned int bytesPerPixel_;
+ 	uint32_t shaderStridePixels_;
++	bool spatialDenoise_;
++	std::vector<uint16_t> denoiseInput_;
++	std::vector<uint16_t> denoiseBuffer_;
+ };
+ 
+ } /* namespace libcamera */

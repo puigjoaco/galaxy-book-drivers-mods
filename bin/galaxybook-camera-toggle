@@ -1,0 +1,33 @@
+#!/bin/bash
+# Fn+F11 (Samsung ACPI notify 0x6f) toggles the Galaxy Book camera on/off.
+# Stops only the Intel relay, not direct sensor access. Resets at boot.
+set -u
+exec 9>/run/galaxybook-camera-toggle.lock
+flock -n 9 || exit 0
+last=/run/galaxybook-camera-toggle.last
+now=$(date +%s%N)
+if [ -f "$last" ] && [ $(( (now - $(cat "$last")) / 1000000 )) -lt 1500 ]; then exit 0; fi
+echo "$now" > "$last"
+
+state=/run/galaxybook-camera-blocked
+service=galaxybook-intel-camera.service
+[[ -f /etc/wireplumber/wireplumber.conf.d/80-galaxybook-intel-camera.conf ]] || exit 0
+# shellcheck source=lib/session.sh
+source /usr/local/lib/galaxybook-linux/session.sh
+graphical_session || exit 0
+
+notify() {
+    # On-screen indicator like volume/brightness; never block the toggle on the desktop.
+    ( runuser -u "$user" -- env DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+        timeout 3 qdbus6 org.kde.plasmashell /org/kde/osdService org.kde.osdService.showText "$1" "$2" >/dev/null 2>&1 ) &
+}
+
+if [ -f "$state" ]; then
+    rm -f "$state"
+    if systemctl is-enabled --quiet "$service" 2>/dev/null; then systemctl start "$service"; fi
+    notify camera-web "Camera on"
+else
+    touch "$state"
+    systemctl stop "$service" >/dev/null 2>&1
+    notify camera-off "Camera off"
+fi

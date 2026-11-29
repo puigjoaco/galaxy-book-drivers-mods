@@ -1,0 +1,28 @@
+#!/bin/bash
+# Fn+F5 (sends Ctrl+Meta+F24; keyd command): turn the built-in touchpad on/off.
+# The touchpad exposes two input devices
+# ("<name> Touchpad" and "<name> Mouse"); both must be toggled.
+# shellcheck source=lib/session.sh
+source /usr/local/lib/galaxybook-linux/session.sh
+graphical_session || exit 0
+q() {
+    runuser -u "$user" -- env DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" timeout 3 qdbus6 "$@" 2>/dev/null
+}
+prop() { q org.kde.KWin "/org/kde/KWin/InputDevice/$1" org.freedesktop.DBus.Properties.Get org.kde.KWin.InputDevice "$2"; }
+
+pad="" ; name=""
+for dev in $(q --literal org.kde.KWin /org/kde/KWin/InputDevice org.freedesktop.DBus.Properties.Get \
+        org.kde.KWin.InputDeviceManager devicesSysNames | grep -oE 'event[0-9]+'); do
+    if [ "$(prop "$dev" touchpad)" = true ]; then pad=$dev; name=$(prop "$dev" name); break; fi
+done
+[ -n "$pad" ] || exit 0
+if [ "$(prop "$pad" enabled)" = true ]; then target=false; text="Touchpad off"; else target=true; text="Touchpad on"; fi
+mouse_name="${name% Touchpad} Mouse"
+for dev in $(q --literal org.kde.KWin /org/kde/KWin/InputDevice org.freedesktop.DBus.Properties.Get \
+        org.kde.KWin.InputDeviceManager devicesSysNames | grep -oE 'event[0-9]+'); do
+    n=$(prop "$dev" name)
+    if [ "$dev" = "$pad" ] || [ "$n" = "$mouse_name" ]; then
+        q org.kde.KWin "/org/kde/KWin/InputDevice/$dev" org.freedesktop.DBus.Properties.Set org.kde.KWin.InputDevice enabled "$target"
+    fi
+done
+q org.kde.plasmashell /org/kde/osdService org.kde.osdService.showText input-touchpad "$text"

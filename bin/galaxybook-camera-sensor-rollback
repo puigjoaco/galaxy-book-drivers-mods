@@ -1,0 +1,16 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+set -euo pipefail
+if [[ $EUID != 0 ]]; then exec sudo -- "$0" "$@"; fi
+state=/var/lib/galaxybook-linux/camera
+[[ -f $state/dkms-owned && $(cat "$state/dkms-owned") == galaxybook-ov02e10/0.1.0 ]] || {
+    echo 'This installer does not own the sensor DKMS registration; leaving it unchanged.' >&2; exit 1;
+}
+exec 9>/var/lib/galaxybook-linux/lock
+flock -n 9 || exit 1
+systemctl stop galaxybook-intel-camera.service
+dkms remove galaxybook-ov02e10/0.1.0 --all
+update-initramfs -u -k all
+rm -f "$state/dkms-owned"
+echo 'Stock sensor module restored on disk. Reboot when convenient; no live modules were unloaded.'
+echo 'Run sudo ./install.sh --only camera from the checkout to reapply the sensor fix.'

@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: CC0-1.0
+# Local empirical profile for Galaxy Book 960XHA, not a laboratory calibration.
+# RAW10 pedestal 64/1024, mild saturation and room-neutral channel correction.
+# The simple IPA uses its default gamma 2.2, contrast 1.0 and sensor-based AGC.
+%YAML 1.1
+---
+version: 1
+algorithms:
+  - BlackLevel:
+      blackLevel: 4096
+  - Awb:
+  - Ccm:
+      ccms:
+        - ct: 6500
+          ccm: [ 1.1492, -0.09204, -0.01716,
+                -0.0432, 1.01904, -0.01584,
+                -0.04635, -0.091155, 1.167505 ]
+  - Adjust:
+  - Agc:
+...

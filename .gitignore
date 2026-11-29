@@ -1,0 +1,13 @@
+*.deb
+*.cab
+*.aiqb
+*.cpf
+*.ko
+*.ko.*
+*.priv
+*.der
+__pycache__/
+*.pem
+*.key
+*.pub
+*.ddeb

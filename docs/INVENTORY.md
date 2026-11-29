@@ -1,0 +1,57 @@
+# Reference inventory and validation
+
+Inspected **2026-11-29**. Personal account names, machine network identity, DMI serials, captured media and MOK identity/key material are intentionally omitted.
+
+## Reference system
+
+Samsung DMI product `960XHA`, model family NP964XHA, Intel Lunar Lake, Ubuntu 26.04.1 LTS amd64, kernel `7.0.0-44-generic`, KDE Plasma 6.6. Secure Boot is enabled.
+
+### Camera
+
+- `galaxybook-ov02e10/0.1.0`, installed through DKMS for the running kernel; GPL source under `/usr/src/galaxybook-ov02e10-0.1.0/`. The existing enrolled local MOK signs it. No private keys were read or transferred.
+- Canonical-signed `linux-main-modules-ipu7-7.0.0-44-generic` and `linux-modules-ipu7-generic`, `7.0.0-44.44`; PSYS is used by the Intel hardware ISP. The reference also has the signed version-specific v4l2loopback module, but lacks its generic metapackage; this repo adds that metapackage for future kernels.
+- OEM IPU7/IPU6 `resolute` archives with a dedicated keyring and allowlist/preferences. Exact userspace versions are in the repository config.
+- Samsung `OV02E10_KADC832_LNL.aiqb`, matching the SHA256 documented in PROVENANCE, plus custom Intel sensor JSON using GRBG10 and explicit zero flips.
+- `galaxybook-intel-camera.service`, on-demand `v4l2-relayd`, `/dev/video50`, label `Samsung Intel Camera`, `exclusive_caps=1`, NV12 rotation by 180 degrees, conversion to YUY2, exact `timeperframe=1/30` normalization after startup.
+- WirePlumber disables its libcamera monitor and raw IPU7 V4L2 nodes in Intel mode.
+- Five held libcamera runtime packages at `0.7.0-1ubuntu2+galaxybook1`; profile `/etc/libcamera/ipa/simple/ov02e10.yaml`. Mode/full-Intel/sensor-only rollback helpers exist.
+
+The earlier saved `galaxybook-camera.patch` omitted later RAW10/EGL changes. The repository carries the **complete** working-tree diff from the local v0.7.0 checkout, plus the empirical profile.
+
+### Speakers
+
+- `max98390-hda/1.0`, **DKMS**, not a manually copied standalone `.ko`.
+- Two modules: `snd-hda-scodec-max98390` and `snd-hda-scodec-max98390-i2c`, installed under the running kernel's `updates/dkms/`, signed with the enrolled MOK.
+- Source `/usr/src/max98390-hda-1.0/` matches Andycodeman's `speaker-fix/` at commit `4f3f39b036cca18bdab3c41da2160fdb3269e3ac` byte for byte.
+- `max98390-hda-i2c-setup.service` plus `/usr/local/sbin/max98390-hda-i2c-setup.sh`; live amplifier devices include ACPI's first device and `0x39`, `0x3c`, `0x3d` on the detected bus.
+- Original automatic upstream-removal service also exists. This repository substitutes a diagnostic-only check, keeping rollback under explicit control.
+- No optional `max98390-galaxybook.bin`, special speaker modprobe file, custom speaker UCM or extra firmware file was found. The firmware-bearing Redrix table source is fetched at install time and excluded from the public tree.
+
+### Microphone
+
+No microphone-specific modprobe, UCM, PipeWire, WirePlumber or local ALSA policy was found. `dpkg -V alsa-ucm-conf firmware-sof-signed linux-firmware` returned no differences. The card uses `sof-hda-dsp`; installed versions include `firmware-sof-signed 2025.12.2-1` and `alsa-ucm-conf 1.2.15.3-1ubuntu1.7`. The repo installs the standard dependencies and leaves private per-user mixer/profile preferences alone. This inventory does not constitute a fresh microphone recording test.
+
+### Fn keys
+
+- Six acpid event files for `samsung-galaxybook SAM0430:00`: camera notify `0000006f` and Fn codes `0000007c`, `0000007d`, `0000006e`, `0000007f`, `00000080`.
+- Helpers for camera relay, Fn actions and touchpad; their original fixed account selection is replaced with active graphical-session detection.
+- hwdb `61-galaxybook-touchpad-key.hwdb`: scancode `76` to F24.
+- Existing keyd default config includes `[control+meta] f24 = command(...)` alongside unrelated caps-lock behavior. The repo's conflict-aware merger preserves those unrelated settings.
+
+## Validation performed for this repository
+
+- ShellCheck: all shell entry points/libraries and DKMS configs. DKMS-provided/consumed configuration variables are exempted only from its unused/unassigned-variable diagnostics.
+- Python: syntax checks and 13 focused tests covering existing-config preservation, repeat keyd merge, F24 conflict rejection, keyboard mismatch/duplicates, repeat managed-file install without mtime changes, original-file rollback, new-file removal, selector flags, interrupted-write recovery, dry-run write avoidance, user-edit refusal and symlink refusal.
+- Both sensor and speaker module sources compiled successfully on the local workstation against **7.0.0-44-generic** headers, using `heavy`. No modules were installed or loaded on the workstation. BTF was skipped because the matching `vmlinux` was unavailable.
+- Fresh download of the official Microsoft CAB matched its pinned SHA256. Extracted AIQB matched the pinned SHA256 and reference copy. Ubuntu libcamera orig source matched its pinned checksum, and the full patch applied after all four Ubuntu quilt patches.
+- The installer was copied into a temporary scratch directory on the reference laptop and run with **`sudo ./install.sh --dry-run`** and **`sudo ./uninstall.sh --dry-run`**, then the scratch directory was removed. It completed successfully. Checksums of system camera/Fn/audio-related configuration and DKMS sources before and after were identical. No configuration files, running services or session state were changed.
+- A real installer run on the laptop was **skipped**: generalized helpers, rollback journaling, diagnostic-only speaker check and the missing v4l2loopback metapackage are intentional changes, so a real no-op cannot be proven.
+- No reboot, suspend, session/KWin/Plasma/SDDM restart, browser-profile edit or fresh camera/microphone recording was performed during this task.
+- Public-tree scan found no source-machine usernames, home paths, MOK material, serials, captured media or proprietary artifacts. Public upstream author contacts are retained as attribution. Build artifacts, generated libcamera signing material and temporary vendor downloads were removed after validation; private validation logs were retained outside the repo for review.
+
+- Clean local libcamera Debian package build completed successfully with the complete patch, Ubuntu quilt patches and explicit nodoc Meson fix. Upstream tests: **38 passed, 1 expected failure, 0 failures, 31 skipped** (hardware/environment dependent). Debian IPA signature verification passed; all five requested runtime `.deb` files were produced at `0.7.0-1ubuntu2+galaxybook1`. They were not installed on either machine. The initial packaging attempt exposed Ubuntu's nodoc/doxygen mismatch; the explicit documentation-disable patch corrects it without disabling tests.
+- Local sensor module srcversion exactly matched the reference (`922DD7CE9FDFA0F101A0AB5`); local speaker core srcversion also matched (`C0C4A8872BC6DB517480FDA`).
+
+## Open validation limits
+
+A truly fresh OS install, first-time MOK blue-screen enrollment, boot activation, suspend/resume and future-kernel DKMS rebuilds have not been exercised here. Network URLs or pinned versions can disappear. The reference's camera capture/reopen checks predate this repository; new generalized Fn helpers were verified statically and through tests, not by pressing keys in the user's current session. A fresh installation should be followed by physical camera, microphone, speaker and Fn-key checks.

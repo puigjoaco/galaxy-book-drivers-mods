@@ -1,0 +1,6 @@
+Types: deb
+URIs: https://ppa.launchpadcontent.net/oem-solutions-group/intel-ipu7/ubuntu/ https://ppa.launchpadcontent.net/oem-solutions-group/intel-ipu6/ubuntu/
+Architectures: amd64
+Suites: resolute
+Components: main
+Signed-By: /usr/share/keyrings/galaxybook-oem.gpg

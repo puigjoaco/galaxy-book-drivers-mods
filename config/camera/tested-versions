@@ -1,0 +1,87 @@
+Package: gstreamer1.0-icamera
+Pin: version 0~git202608180512.7517af7~ubuntu26.04.1
+Pin-Priority: 1000
+
+Package: libcamhal-common
+Pin: version 0~git202601200757.9899efa~ubuntu26.04.2
+Pin-Priority: 1000
+
+Package: libcamhal-ipu7x
+Pin: version 0~git202604141000.58e6f01-1~ubuntu26.04.1
+Pin-Priority: 1000
+
+Package: libcamhal-ipu7x-common
+Pin: version 0~git202604141000.58e6f01-1~ubuntu26.04.1
+Pin-Priority: 1000
+
+Package: libcamhal0
+Pin: version 0~git202601200757.9899efa~ubuntu26.04.2
+Pin-Priority: 1000
+
+Package: libgsticamerainterface-1.0-1
+Pin: version 0~git202608180512.7517af7~ubuntu26.04.1
+Pin-Priority: 1000
+
+Package: libia-aic-ipu7x0
+Pin: version 0~git202602091807.403c67d-1~ubuntu26.04.1
+Pin-Priority: 1000
+
+Package: libia-aiq-v1-ipu7x0
+Pin: version 0~git202602091807.403c67d-1~ubuntu26.04.1
+Pin-Priority: 1000
+
+Package: libia-aiqb-parser-ipu7x0
+Pin: version 0~git202602091807.403c67d-1~ubuntu26.04.1
+Pin-Priority: 1000
+
+Package: libia-bcomp-ipu7x0
+Pin: version 0~git202602091807.403c67d-1~ubuntu26.04.1
+Pin-Priority: 1000
+
+Package: libia-cca-ipu7x0
+Pin: version 0~git202602091807.403c67d-1~ubuntu26.04.1
+Pin-Priority: 1000
+
+Package: libia-ccat-ipu7x0
+Pin: version 0~git202602091807.403c67d-1~ubuntu26.04.1
+Pin-Priority: 1000
+
+Package: libia-cmc-parser-ipu7x0
+Pin: version 0~git202602091807.403c67d-1~ubuntu26.04.1
+Pin-Priority: 1000
+
+Package: libia-coordinate-ipu7x0
+Pin: version 0~git202602091807.403c67d-1~ubuntu26.04.1
+Pin-Priority: 1000
+
+Package: libia-dvs-ipu7x0
+Pin: version 0~git202602091807.403c67d-1~ubuntu26.04.1
+Pin-Priority: 1000
+
+Package: libia-emd-decoder-ipu7x0
+Pin: version 0~git202602091807.403c67d-1~ubuntu26.04.1
+Pin-Priority: 1000
+
+Package: libia-exc-ipu7x0
+Pin: version 0~git202602091807.403c67d-1~ubuntu26.04.1
+Pin-Priority: 1000
+
+Package: libia-lard-ipu7x0
+Pin: version 0~git202602091807.403c67d-1~ubuntu26.04.1
+Pin-Priority: 1000
+
+Package: libia-log-ipu7x0
+Pin: version 0~git202602091807.403c67d-1~ubuntu26.04.1
+Pin-Priority: 1000
+
+Package: libia-mkn-ipu7x0
+Pin: version 0~git202602091807.403c67d-1~ubuntu26.04.1
+Pin-Priority: 1000
+
+Package: libia-nvm-ipu7x0
+Pin: version 0~git202602091807.403c67d-1~ubuntu26.04.1
+Pin-Priority: 1000
+
+Package: v4l2-relayd
+Pin: version 0.2.0-0ubuntu1
+Pin-Priority: 1000

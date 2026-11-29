@@ -1,0 +1,4 @@
+# Samsung Galaxy Book (960XHA): Fn+F5 sends scancode 0x76 = KEY_TOUCHPAD_TOGGLE, which keyd cannot handle.
+# Map it to F24 so keyd binds Ctrl+Meta+F24 (Fn+F5) to the touchpad toggle.
+evdev:atkbd:dmi:*:svnSAMSUNGELECTRONICSCO.,LTD.:pn960XHA:*
+ KEYBOARD_KEY_76=f24

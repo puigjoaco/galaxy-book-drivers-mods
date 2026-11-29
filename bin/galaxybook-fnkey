@@ -1,0 +1,22 @@
+#!/bin/bash
+# Samsung Galaxy Book Fn keys reported as ACPI notifications the
+# samsung-galaxybook driver doesn't know. Called by acpid with the event code.
+set -u
+# shellcheck source=lib/session.sh
+source /usr/local/lib/galaxybook-linux/session.sh
+graphical_session || exit 0
+as_user() {
+    runuser -u "$user" -- env XDG_RUNTIME_DIR="/run/user/$uid" \
+        DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" timeout 5 "$@" >/dev/null 2>&1 &
+}
+case "${1:-}" in
+    0000007c) as_user systemd-run --user --quiet --collect systemsettings ;;                       # Fn+F1: settings
+    0000007d)                                                                                       # Fn+F9: keyboard light, cycles off/1/2/3
+        kb=/sys/class/leds/samsung-galaxybook::kbd_backlight
+        next=$(( ($(cat $kb/brightness) + 1) % ($(cat $kb/max_brightness) + 1) ))
+        as_user qdbus6 org.kde.Solid.PowerManagement /org/kde/Solid/PowerManagement/Actions/KeyboardBrightnessControl \
+            org.kde.Solid.PowerManagement.Actions.KeyboardBrightnessControl.setKeyboardBrightness "$next" ;;
+    0000006e) as_user qdbus6 org.kde.kglobalaccel /component/kmix org.kde.kglobalaccel.Component.invokeShortcut mic_mute ;;  # Fn+F10: microphone mute
+    0000007f) as_user qdbus6 org.kde.plasmashell /org/kde/osdService org.kde.osdService.showText input-keyboard "Fn lock on" ;;    # Fn+F12 on
+    00000080) as_user qdbus6 org.kde.plasmashell /org/kde/osdService org.kde.osdService.showText input-keyboard "Fn lock off" ;; # Fn+F12 off
+esac

@@ -1,0 +1,2 @@
+event=samsung-galaxybook SAM0430:00 0000006e
+action=/usr/local/bin/galaxybook-fnkey 0000006e

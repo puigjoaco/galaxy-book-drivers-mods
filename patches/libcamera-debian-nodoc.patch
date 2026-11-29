@@ -1,0 +1,13 @@
+--- a/debian/rules
++++ b/debian/rules
+@@ -5,6 +5,10 @@
+ export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+ export DEB_CXXFLAGS_MAINT_APPEND = -Wno-error
+ 
++# Pair the nodoc build profile with Meson's actual documentation switch.
++# Otherwise an installed doxygen can generate files dh_missing rejects.
++CONFFLAGS += -Ddocumentation=disabled
++
+ include /usr/share/dpkg/architecture.mk
+ 
+ ifeq ($(DEB_HOST_ARCH_OS),linux)
