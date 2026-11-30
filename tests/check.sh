@@ -9,6 +9,6 @@ python3 -B -m unittest discover -s tests -p 'test_*.py' -v
 python3 - <<'PY'
 import ast
 from pathlib import Path
-for file in [Path('bin/normalize-loopback-rate'), Path('lib/keyd-merge.py')]:
+for file in [Path('bin/normalize-loopback-rate'), Path('lib/keyd-merge.py'), Path('lib/config-merge.py')]:
     ast.parse(file.read_text())
 PY

@@ -38,10 +38,18 @@ No microphone-specific modprobe, UCM, PipeWire, WirePlumber or local ALSA policy
 - hwdb `61-galaxybook-touchpad-key.hwdb`: scancode `76` to F24.
 - Existing keyd default config includes `[control+meta] f24 = command(...)` alongside unrelated caps-lock behavior. The repo's conflict-aware merger preserves those unrelated settings.
 
+### Fingerprint and touchpad (2026-11-30)
+
+- USB `1c7a:05a5` LighTuning ETU906Axx-E; Ubuntu libfprint `1:1.95.1+tod1-0ubuntu2` did not detect it. Community Egis SDCP source at verified commit `f0234b3d81c6f90e1808f2854c2e6a3e63836a3b` detected **Egis Technology (LighTuning) Match-on-Chip**.
+- Reference report confirms the isolated `egismoc`-only release build, TOD/docs/introspection/examples/installed-tests/udev rules/hwdb disabled, under `/opt/galaxybook-fprint/f0234b3/lib/`; only the library and SONAME symlink were installed. `fprintd` maps this library through its systemd drop-in. Distro-library hashes were unchanged. All 47 required ABI symbols were present; `ldd -r` found no unresolved relocations. `fp-print`, `fpi-sdcp` and `fp-sdcp-device` passed in a separate test build with the `virtual_sdcp` fixture enabled.
+- Build dependencies include git, build-essential, meson, ninja-build, pkg-config, libglib2.0-dev, libgusb-dev, libssl-dev, libjson-glib-dev and libusb-1.0-0-dev. Reference newly installed versions: libgusb-dev / gir1.2-gusb-1.0 `0.4.9-7`, libssl-dev `3.5.5-1ubuntu3.7`, libjson-glib-dev / gir1.2-json-1.0 `1.10.8+ds-2`, libusb-1.0-0-dev `2:1.0.29-2build1`.
+- The isolated-install report explicitly predates the later manual SDDM edit. Task context reports one `auth sufficient pam_fprintd.so max-tries=1 timeout=10` line before `@include common-auth`; this repo makes that edit opt-in. Detection/library loading were verified on hardware; enrollment, matching and PAM login were not verified by this implementation task.
+- Reference libinput override marks `keyd virtual keyboard` internal (`MatchUdevType=keyboard`, `AttrKeyboardIntegration=internal`), following keyd's FAQ. It restores the internal keyboard/touchpad association needed by disable-while-typing after logout/login. This repo preserves existing unrelated quirk stanzas.
+
 ## Validation performed for this repository
 
 - ShellCheck: all shell entry points/libraries and DKMS configs. DKMS-provided/consumed configuration variables are exempted only from its unused/unassigned-variable diagnostics.
-- Python: syntax checks and 13 focused tests covering existing-config preservation, repeat keyd merge, F24 conflict rejection, keyboard mismatch/duplicates, repeat managed-file install without mtime changes, original-file rollback, new-file removal, selector flags, interrupted-write recovery, dry-run write avoidance, user-edit refusal and symlink refusal.
+- Python: syntax checks and focused tests covering existing-config preservation, repeat keyd merge, F24 conflict rejection, keyboard mismatch/duplicates, repeat managed-file install without mtime changes, original-file rollback, new-file removal, selector flags, interrupted-write recovery, dry-run write avoidance, user-edit refusal and symlink refusal.
 - Both sensor and speaker module sources compiled successfully on the local workstation against **7.0.0-44-generic** headers, using `heavy`. No modules were installed or loaded on the workstation. BTF was skipped because the matching `vmlinux` was unavailable.
 - Fresh download of the official Microsoft CAB matched its pinned SHA256. Extracted AIQB matched the pinned SHA256 and reference copy. Ubuntu libcamera orig source matched its pinned checksum, and the full patch applied after all four Ubuntu quilt patches.
 - The installer was copied into a temporary scratch directory on the reference laptop and run with **`sudo ./install.sh --dry-run`** and **`sudo ./uninstall.sh --dry-run`**, then the scratch directory was removed. It completed successfully. Checksums of system camera/Fn/audio-related configuration and DKMS sources before and after were identical. No configuration files, running services or session state were changed.
@@ -51,6 +59,10 @@ No microphone-specific modprobe, UCM, PipeWire, WirePlumber or local ALSA policy
 
 - Clean local libcamera Debian package build completed successfully with the complete patch, Ubuntu quilt patches and explicit nodoc Meson fix. Upstream tests: **38 passed, 1 expected failure, 0 failures, 31 skipped** (hardware/environment dependent). Debian IPA signature verification passed; all five requested runtime `.deb` files were produced at `0.7.0-1ubuntu2+galaxybook1`. They were not installed on either machine. The initial packaging attempt exposed Ubuntu's nodoc/doxygen mismatch; the explicit documentation-disable patch corrects it without disabling tests.
 - Local sensor module srcversion exactly matched the reference (`922DD7CE9FDFA0F101A0AB5`); local speaker core srcversion also matched (`C0C4A8872BC6DB517480FDA`).
+
+## Fingerprint/touchpad repository validation
+
+The new focused tests cover PAM/quirks idempotence without mtime changes, exact original restoration, new-file removal, conflicting configuration, drift refusal on reinstall/uninstall, dry-run write avoidance, opt-in argument validation and SONAME symlink restoration/drift (including inherited dangling links). `./tests/check.sh` passes all **22 tests**, ShellCheck and Python syntax checks. Desktop `install.sh` / `uninstall.sh --dry-run --force --only fingerprint,touchpad` paths completed without writes. The source was freshly fetched and its commit/license/library filename verified. A separate local Meson configuration stopped because this desktop lacks the `gusb` development dependency; no packages were installed and no new binary build was claimed. No real installer was run on the desktop or reference laptop for these components. Current reference functionality comes from the earlier manual installation, not a test of this installer. No new enrollment, login or physical typing/palm test was performed.
 
 ## Open validation limits
 

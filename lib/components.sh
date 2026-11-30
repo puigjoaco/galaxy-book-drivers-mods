@@ -207,3 +207,64 @@ install_runtime() {
     # session.sh has a stable path for ACPI/keyd helpers.
     file_put "$REPO/lib/session.sh" /usr/local/lib/galaxybook-linux/session.sh
 }
+
+install_touchpad() {
+    packages python3
+    merge_config quirks /etc/libinput/local-overrides.quirks
+    log 'Touchpad: keyd virtual keyboard marked internal. Log out and in to activate disable-while-typing.'
+}
+merge_config() {
+    local kind=$1 path=$2 mode=644
+    if ((DRY_RUN)); then
+        python3 "$REPO/lib/config-merge.py" "$kind" "$path" --check
+    else
+        python3 "$REPO/lib/config-merge.py" "$kind" "$path" "$WORK/merged.conf"
+        if [[ -f $path ]]; then mode=$(stat -c %a "$path"); fi
+        file_put "$WORK/merged.conf" "$path" "$mode"
+    fi
+}
+install_fingerprint() {
+    local revision=f0234b3d81c6f90e1808f2854c2e6a3e63836a3b
+    local prefix=/opt/galaxybook-fprint/f0234b3/lib source="$WORK/libfprint" pid listing
+    packages fprintd libpam-fprintd python3
+    # Refuse drift before activating an existing isolated library.
+    rollback_files_check
+    if [[ -f $STATE/fingerprint/library-built && -f $prefix/libfprint-2.so.2.0.0 && -L $prefix/libfprint-2.so.2 ]]; then
+        file_put "$prefix/libfprint-2.so.2.0.0" "$prefix/libfprint-2.so.2.0.0"
+        link_put libfprint-2.so.2.0.0 "$prefix/libfprint-2.so.2"
+        log 'Pinned egismoc library already installed'
+    elif ((DRY_RUN)); then
+        log "Would fetch libfprint-egismoc-sdcp branch egismoc-sdcp, verify commit $revision and build only egismoc (TOD disabled)"
+        log "Would install only $prefix/libfprint-2.so.2.0.0 and its SONAME symlink (journaled)"
+    else
+        packages git ca-certificates build-essential meson ninja-build pkg-config libglib2.0-dev libgusb-dev libssl-dev libjson-glib-dev libusb-1.0-0-dev
+        git init -q "$source"
+        git -C "$source" remote add origin https://github.com/david-bartlett/libfprint-egismoc-sdcp
+        git -C "$source" fetch --depth=1 origin "$revision"
+        git -C "$source" checkout --detach FETCH_HEAD
+        [[ $(git -C "$source" rev-parse HEAD) == "$revision" ]] || die 'Unexpected libfprint source revision'
+        meson setup "$source/build" "$source" --buildtype=release -Ddrivers=egismoc -Dtod=false -Ddoc=false -Dintrospection=false -Dgtk-examples=false -Dinstalled-tests=false -Dudev_rules=disabled -Dudev_hwdb=disabled
+        meson compile -C "$source/build"
+        file_put "$source/build/libfprint/libfprint-2.so.2.0.0" "$prefix/libfprint-2.so.2.0.0"
+        link_put libfprint-2.so.2.0.0 "$prefix/libfprint-2.so.2"
+        touch "$STATE/fingerprint/library-built"
+    fi
+    file_text /etc/systemd/system/fprintd.service.d/galaxybook-sdcp.conf "[Service]
+Environment=LD_LIBRARY_PATH=$prefix"
+    if ((FINGERPRINT_SDDM)); then merge_config pam /etc/pam.d/sddm; fi
+    # Always reactivate so a retry after a partial install loads the isolated library.
+    run systemctl daemon-reload
+    run systemctl restart fprintd.service
+    if ((DRY_RUN)); then
+        log 'Would verify fprintd-list detects Egis Technology (LighTuning) Match-on-Chip and fprintd maps the isolated library'
+    else
+        # Listing is read-only; no enrollment or template deletion is automated.
+        listing=$(fprintd-list "${SUDO_USER:-root}" 2>&1) || die "fprintd listing failed: $listing"
+        log "$listing"
+        [[ $listing == *'Egis Technology (LighTuning) Match-on-Chip'* ]] || die 'Expected Egis fingerprint sensor not detected'
+        pid=$(systemctl show fprintd.service -p MainPID --value)
+        [[ $pid =~ ^[1-9][0-9]*$ ]] || die 'fprintd exited before library verification; inspect its journal'
+        grep -Fq "$prefix/libfprint-2.so.2.0.0" "/proc/$pid/maps" || die 'fprintd did not load the isolated library'
+    fi
+    log 'Fingerprint: community experimental driver. Enrollment is manual; see README for authentication and Windows Hello limitations.'
+}
