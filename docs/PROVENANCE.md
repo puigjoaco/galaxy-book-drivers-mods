@@ -77,3 +77,18 @@ SHA256: 0ee3195d74ad85b089c62eb7b2904023f8556544b2d9dbcc67aa834ddde5a09e
 ```
 
 The installer verifies both hashes, applies Ubuntu's quilt series, the complete local patch and `libcamera-debian-nodoc.patch` (explicitly disabling Meson documentation to match the nodoc packaging profile), builds with the Debian packaging and tests, and installs/holds the five runtime packages. Source-build temporary signing material and artifacts remain outside the public tree and are removed with the temporary build directory. Nothing is copied from the reference machine's private signing infrastructure.
+
+### Egis SDCP fingerprint driver
+
+Community source (downloaded at installation, not redistributed here):
+
+```text
+https://github.com/david-bartlett/libfprint-egismoc-sdcp
+Branch: egismoc-sdcp
+Commit: f0234b3d81c6f90e1808f2854c2e6a3e63836a3b
+License: LGPL-2.1-or-later (upstream COPYING; LICENSES/LGPL-2.1.txt)
+```
+
+The installer fetches the exact commit over HTTPS and requires `git rev-parse HEAD` to equal the full pinned revision before building unmodified source. Only `egismoc` is compiled, with TOD disabled; documentation, introspection, GTK examples, installed tests, udev rules and hwdb are disabled. Only `libfprint-2.so.2.0.0` and its SONAME symlink are installed under `/opt/galaxybook-fprint/f0234b3/lib/`. Built-file SHA256 and link-text hashes enter the rollback journal. Build outputs depend on the Ubuntu toolchain; the commit verification pins source, not a universal binary hash. No vendor Linux driver, firmware blob, distro-library replacement, PPA or global `ldconfig` configuration is used.
+
+The fprintd drop-in, explicit opt-in SDDM PAM merger and libinput quirk merger are new GPL-2.0-only integration code. The quirk follows the [keyd README FAQ](https://github.com/rvaiya/keyd#why-is-disable-while-typing-not-working), marking `keyd virtual keyboard` as internal so libinput can pair it with the touchpad. No keyd source is redistributed for this addition. Upstream libfprint MR !547 and issue #635 were unmerged at the reference date (2026-11-30); reconsider this workaround when Ubuntu supports `1c7a:05a5` natively.

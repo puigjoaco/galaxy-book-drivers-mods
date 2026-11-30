@@ -7,7 +7,8 @@ component=
 CHANGED=0
 DRY_RUN=0
 FORCE=0
-COMPONENTS=(camera libcamera speakers microphone fnkeys)
+FINGERPRINT_SDDM=0
+COMPONENTS=(camera libcamera speakers microphone fnkeys fingerprint touchpad)
 SELECTED=("${COMPONENTS[@]}")
 log() { printf '%s\n' "$*"; }
 die() { log "ERROR: $*" >&2; exit 1; }
@@ -18,7 +19,8 @@ usage() {
     cat <<'HELP'
 Usage: sudo ./install.sh [--only COMPONENT] [--skip COMPONENT] [--dry-run] [--force]
        sudo ./uninstall.sh [same options]
-Components: camera, libcamera, speakers, microphone, fnkeys
+Components: camera, libcamera, speakers, microphone, fnkeys, fingerprint, touchpad
+--fingerprint-sddm explicitly opts into SDDM fingerprint authentication (requires fingerprint).
 Repeat --only or --skip, or give comma-separated names. --force bypasses only DMI.
 --dry-run performs read-only probes and prints actions; it downloads/writes nothing.
 HELP
@@ -31,6 +33,7 @@ parse_args() {
         case "$arg" in
             --dry-run) DRY_RUN=1;;
             --force) FORCE=1;;
+            --fingerprint-sddm) FINGERPRINT_SDDM=1;;
             --only|--skip)
                 (($#)) || die "$arg needs a component"
                 value=$1; shift
@@ -52,6 +55,9 @@ parse_args() {
     done
     SELECTED=("${final[@]}")
     ((${#SELECTED[@]})) || die 'No components selected'
+    if ((FINGERPRINT_SDDM)); then
+        [[ " ${SELECTED[*]} " == *' fingerprint '* ]] || die '--fingerprint-sddm requires the fingerprint component'
+    fi
 }
 preflight() {
     [[ $EUID == 0 || $DRY_RUN == 1 ]] || die 'Run with sudo (or use --dry-run)'
@@ -116,6 +122,34 @@ file_put() {
     install -D -m "$mode" -- "$source" "$path"
     # Read by component setup after all writes.
     # shellcheck disable=SC2034
+    CHANGED=1
+}
+# Managed library SONAME link: hash the link text, never its referent.
+link_signature() { printf 'link:%s' "$(readlink -- "$1" | sha256sum | cut -d ' ' -f1)"; }
+link_put() {
+    local target=$1 path=$2 old hash base="$STATE/$component"
+    hash="link:$(printf '%s\n' "$target" | sha256sum | cut -d ' ' -f1)"
+    if [[ -f $base/files.tsv ]]; then
+        old=$(awk -F '\t' -v p="$path" '$2 == p { print $1 }' "$base/files.tsv")
+        if [[ -n $old && ( -e $path || -L $path ) ]]; then
+            [[ -L $path && $(link_signature "$path") == "$old" ]] || die "Locally modified: $path"
+        fi
+    fi
+    if ((DRY_RUN)); then log "Would ensure symlink: $path -> $target"; return; fi
+    if [[ ! -e $base/original$path && ! -L $base/original$path && ! -f $base/absent$path ]]; then
+        if [[ -e $path || -L $path ]]; then
+            [[ -f $path || -L $path ]] || die "Not a file or symlink: $path"
+            install -d "$(dirname "$base/original$path")"
+            cp -a -- "$path" "$base/original$path"
+        else
+            install -d "$(dirname "$base/absent$path")"
+            touch "$base/absent$path"
+        fi
+    fi
+    record_file "$path" "$hash"
+    if [[ -L $path && $(readlink -- "$path") == "$target" ]]; then return; fi
+    install -d "$(dirname "$path")"
+    ln -sfn -- "$target" "$path"
     CHANGED=1
 }
 file_text() {
@@ -230,9 +264,11 @@ rollback_files_check() {
     local hash path
     [[ -f $STATE/$component/files.tsv ]] || return 0
     while IFS=$'\t' read -r hash path; do
-        [[ ! -e $path ]] && continue
+        [[ ! -e $path && ! -L $path ]] && continue
+        if [[ $hash == link:* && -L $path && $(link_signature "$path") == "$hash" ]]; then continue; fi
         if [[ -f $path && ! -L $path && $(sha256sum "$path" | cut -d ' ' -f1) == "$hash" ]]; then continue; fi
-        if [[ -f $STATE/$component/original$path ]] && cmp -s "$path" "$STATE/$component/original$path"; then continue; fi
+        if [[ -L $STATE/$component/original$path && -L $path && $(readlink -- "$path") == "$(readlink -- "$STATE/$component/original$path")" ]]; then continue; fi
+        if [[ -f $STATE/$component/original$path && ! -L $path ]] && cmp -s "$path" "$STATE/$component/original$path"; then continue; fi
         die "Rollback stopped: $path was edited; preserve it and resolve the difference first"
     done < "$STATE/$component/files.tsv"
 }
@@ -240,7 +276,9 @@ rollback_files() {
     local hash path original="$STATE/$component/original"
     [[ -f $STATE/$component/files.tsv ]] || return 0
     while IFS=$'\t' read -r hash path; do
-        if [[ -f $original$path ]]; then
+        if [[ -f $original$path || -L $original$path ]]; then
+            # Remove a managed link before restoring a regular original (and vice versa).
+            if [[ -L $path || -L $original$path ]]; then run rm -f -- "$path"; fi
             run cp -a -- "$original$path" "$path"
         else run rm -f -- "$path"; fi
     done < "$STATE/$component/files.tsv"

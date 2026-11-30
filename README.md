@@ -8,6 +8,8 @@ Reinstall the Linux hardware workarounds tested on the **Samsung Galaxy Book 960
 | Alternative camera | Patched libcamera 0.7.0 software ISP, local OV02E10 profile, package holds and mode selector |
 | Speakers | Two signed MAX98390 DKMS modules, four amplifier enumeration and boot services |
 | Microphone | Standard Ubuntu SOF firmware, ALSA UCM, PipeWire and WirePlumber; no microphone-specific override was found |
+| Fingerprint | Isolated, pinned community Egis SDCP libfprint driver; optional SDDM authentication |
+| Touchpad | Restore disable-while-typing pairing with the keyd virtual keyboard |
 | Fn keys | Settings, touchpad, keyboard backlight, microphone mute, Intel camera toggle and Fn-lock OSD |
 
 The source laptop was inspected without changing its running configuration. Camera reopen and capture tests had passed during the original fixes; reboot and suspend/resume remain unverified. See [the inventory and validation record](docs/INVENTORY.md).
@@ -23,18 +25,21 @@ sudo ./install.sh
 
 Internet access and working Ubuntu `main`, `universe` and `restricted` archives are required. The scripts reject other hardware unless `--force` is supplied; Ubuntu 26.04 amd64 is required even with that flag. Do not use `--force` to assume compatibility with another speaker layout or camera sensor.
 
-The default installs all five components. You can repeat selectors or use comma-separated names:
+The default installs all seven components (SDDM fingerprint authentication remains opt-in). You can repeat selectors or use comma-separated names:
 
 ```sh
 sudo ./install.sh --only camera
 sudo ./install.sh --only camera,fnkeys
 sudo ./install.sh --skip speakers
 sudo ./install.sh --only libcamera
+sudo ./install.sh --only fingerprint
+sudo ./install.sh --only fingerprint --fingerprint-sddm  # explicitly change SDDM PAM
+sudo ./install.sh --only touchpad
 ```
 
 `camera` installs the Intel stack and sensor driver; `libcamera` separately builds the alternative software ISP. Building libcamera installs Ubuntu build dependencies and takes longer than other components. The five local packages use version `0.7.0-1ubuntu2+galaxybook1`. An existing different libcamera ABI/version is rejected rather than replaced silently. APT operations refuse package removal; exact-version development/Python dependencies can require an explicit matching-package upgrade first.
 
-The installer configures services for the **next boot**. It never reboots, suspends, reloads running hardware modules, restarts the graphical session or restarts PipeWire during installation. Finish MOK enrollment if requested, then reboot when convenient. Repeating installation compares managed files and preserves originals. A different source already registered under the same DKMS name/version causes a stop. A previously selected libcamera mode is preserved.
+The installer configures hardware services for the **next boot**. The fingerprint component reloads systemd and restarts only `fprintd` to activate its isolated library immediately. It never reboots, suspends, reloads running hardware modules, restarts the graphical session or restarts PipeWire during installation. Finish MOK enrollment if requested, then reboot when convenient. Repeating installation compares managed files and preserves originals. A different source already registered under the same DKMS name/version causes a stop. A previously selected libcamera mode is preserved.
 
 ## Secure Boot
 
@@ -115,16 +120,52 @@ Existing unrelated settings are preserved and the exact original file is backed 
 
 Fn+F11 controls the relay rather than blocking raw sensor access, and does nothing in libcamera mode. It is not a hardware privacy switch.
 
+The separate `touchpad` component merges this [keyd FAQ workaround](https://github.com/rvaiya/keyd#why-is-disable-while-typing-not-working) into `/etc/libinput/local-overrides.quirks`:
+
+```ini
+[keyd internal keyboard]
+MatchUdevType=keyboard
+MatchName=keyd virtual keyboard
+AttrKeyboardIntegration=internal
+```
+
+keyd re-emits the internal keyboard as a USB virtual keyboard. Marking it internal lets libinput pair it with the internal touchpad so disable-while-typing can work. Enable that setting in the desktop if needed, then **log out and back in**. Other quirks are preserved; an incompatible or duplicate stanza is refused. This remains separate from `fnkeys` so an existing keyd installation can apply or remove the fix independently. It does not install or restart keyd.
+
+## Fingerprint
+
+USB **1c7a:05a5**, LighTuning ETU906Axx-E, is an Egis match-on-chip sensor using SDCP. Ubuntu 26.04's `libfprint-2-2` / `libfprint-2-tod1` **1:1.95.1+tod1-0ubuntu2** does not support it, and there is no official vendor Linux driver. The component builds only `egismoc`, with TOD disabled, from [david-bartlett/libfprint-egismoc-sdcp](https://github.com/david-bartlett/libfprint-egismoc-sdcp/tree/f0234b3d81c6f90e1808f2854c2e6a3e63836a3b), verified commit `f0234b3d81c6f90e1808f2854c2e6a3e63836a3b` on branch `egismoc-sdcp`.
+
+Only the library and SONAME symlink go under `/opt/galaxybook-fprint/f0234b3/lib/`. A `fprintd.service` drop-in sets its `LD_LIBRARY_PATH`. Distro libraries stay in place; no PPA, package holds or global linker configuration is added. The installer requires `fprintd` and `libpam-fprintd`, restarts only `fprintd`, checks that its process maps the isolated library, and checks that `fprintd-list` reports **Egis Technology (LighTuning) Match-on-Chip**. A failed check leaves the rollback journal available.
+
+**Authentication changes require `--fingerprint-sddm`.** The default leaves PAM alone. Ubuntu's packaged fingerprint common-PAM profile defaults to disabled; the installer does not enable it. The opt-in inserts exactly one `auth sufficient pam_fprintd.so max-tries=1 timeout=10` line immediately before `@include common-auth` in `/etc/pam.d/sddm`, preserving earlier root and `pam_nologin` checks. Missing/ambiguous SDDM configuration or a conflicting fingerprint rule is refused. `sudo` and `common-auth` are not edited. KDE's lock screen already uses `/usr/lib/pam.d/kde-fingerprint`. Repeating installation without the flag preserves a previously opted-in SDDM edit; uninstall `fingerprint` to restore its original PAM file exactly.
+
+Enrollment is always manual: use **System Settings → Users → fingerprint**, or run from your local session:
+
+```sh
+fprintd-enroll -f right-index-finger
+# If the polkit password prompt fails:
+sudo fprintd-enroll -f right-index-finger "$USER"
+fprintd-verify
+```
+
+At SDDM, select your user, leave the password empty, press Enter, then touch the sensor. Fingerprint login does **not unlock KWallet**. A typed password may wait up to the **10-second** fingerprint timeout. On-chip storage is shared with Windows: Linux enrollment may delete Windows Hello templates and vice versa.
+
+This is **experimental community authentication code**, without certificate revocation or a firmware denylist. The reference confirmed detection and library loading, not enrollment, finger matching or PAM login. Upstream libfprint **MR !547 / issue #635** remain unmerged as of 2026-11-30. Remove this component once Ubuntu's libfprint lists USB `05a5` and native support has been checked.
+
 ## Uninstall and rollback
 
 ```sh
 sudo ./uninstall.sh --dry-run
 sudo ./uninstall.sh
 sudo ./uninstall.sh --only fnkeys
+sudo ./uninstall.sh --only fingerprint  # also restores opted-in SDDM PAM
+sudo ./uninstall.sh --only touchpad
 
 galaxybook-camera-rollback              # Intel camera component only
 galaxybook-camera-sensor-rollback       # only a sensor DKMS registration this installer created
 ```
+
+Fingerprint rollback removes/restores the isolated library and drop-in, restores any opted-in SDDM PAM file, and restarts `fprintd` with distro configuration. Enrolled fingerprints remain on the sensor; no enrollment data is deleted. Touchpad rollback restores the complete original quirks file (or removes the new file); log out and in to activate it.
 
 Original files, service enablement and managed file hashes are journaled under `/var/lib/galaxybook-linux/`. Uninstall checks for user edits before restoring files. If one changed, preserve your changes and resolve that difference before retrying. Backups survive a partial install failure. Installer-created DKMS registrations are removed for all kernels, their stock modules restored on disk, and initramfs refreshed. Inherited DKMS registrations are left alone. No live module is forcibly unloaded; reboot when convenient.
 
@@ -154,6 +195,6 @@ Camera userspace pins and libcamera holds deliberately preserve the tested integ
 ./tests/check.sh
 ```
 
-This runs ShellCheck on all shell entry points and DKMS configs, Python syntax checks, and focused tests for repeat installation, rollback, drift refusal and keyd merging. Source/download validation and the laptop dry-run record are in [INVENTORY](docs/INVENTORY.md).
+This runs ShellCheck on all shell entry points and DKMS configs, Python syntax checks, and focused tests for repeat installation, rollback, drift refusal, keyd merging, opt-in SDDM PAM and libinput quirks merging, and isolated library symlink rollback. Source/download validation and the laptop dry-run record are in [INVENTORY](docs/INVENTORY.md).
 
 Thanks to [Andycodeman's Samsung fixes](https://github.com/Andycodeman/samsung-galaxy-book-linux-fixes), Kevin Cuperus and [SOF PR #5616](https://github.com/thesofproject/linux/pull/5616), [Intel IPU7 drivers](https://github.com/intel/ipu7-drivers), [Intel IPU6 sensor drivers](https://github.com/intel/ipu6-drivers), [Intel camera HAL](https://github.com/intel/ipu7-camera-hal), [icamerasrc](https://github.com/intel/icamerasrc), [libcamera](https://libcamera.org/), and Ubuntu's OEM maintainers. See [PROVENANCE](docs/PROVENANCE.md) for exact revisions, hashes and licenses.

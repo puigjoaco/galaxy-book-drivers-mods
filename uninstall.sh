@@ -40,6 +40,7 @@ for ((i=${#SELECTED[@]}-1; i>=0; i--)); do
     rollback_files
     run systemctl daemon-reload
     restore_services
+    if [[ $component == fingerprint ]]; then run systemctl restart fprintd.service; fi
     if [[ $component == fnkeys ]]; then run systemd-hwdb update; run udevadm trigger --subsystem-match=input; fi
     if ((!DRY_RUN)); then rm -rf -- "${STATE:?}/${component:?}"; fi
 done
