@@ -11,6 +11,7 @@ Reinstall the Linux hardware workarounds tested on the **Samsung Galaxy Book 960
 | Fingerprint | Isolated, pinned community Egis SDCP libfprint driver; optional SDDM authentication |
 | Touchpad | Restore disable-while-typing pairing with the keyd virtual keyboard |
 | Fn keys | Settings, touchpad, keyboard backlight, microphone mute, Intel camera toggle and Fn-lock OSD |
+| Wi-Fi | Disable unstable Wi-Fi 7 multi-link operation in `iwlwifi` (stays on Wi-Fi 6, 160 MHz) |
 
 The source laptop was inspected without changing its running configuration. Camera reopen and capture tests had passed during the original fixes; reboot and suspend/resume remain unverified. See [the inventory and validation record](docs/INVENTORY.md).
 
@@ -25,7 +26,7 @@ sudo ./install.sh
 
 Internet access and working Ubuntu `main`, `universe` and `restricted` archives are required. The scripts reject other hardware unless `--force` is supplied; Ubuntu 26.04 amd64 is required even with that flag. Do not use `--force` to assume compatibility with another speaker layout or camera sensor.
 
-The default installs all seven components (SDDM fingerprint authentication remains opt-in). You can repeat selectors or use comma-separated names:
+The default installs all eight components (SDDM fingerprint authentication remains opt-in). You can repeat selectors or use comma-separated names:
 
 ```sh
 sudo ./install.sh --only camera
@@ -35,6 +36,7 @@ sudo ./install.sh --only libcamera
 sudo ./install.sh --only fingerprint
 sudo ./install.sh --only fingerprint --fingerprint-sddm  # explicitly change SDDM PAM
 sudo ./install.sh --only touchpad
+sudo ./install.sh --only wifi
 ```
 
 `camera` installs the Intel stack and sensor driver; `libcamera` separately builds the alternative software ISP. Building libcamera installs Ubuntu build dependencies and takes longer than other components. The five local packages use version `0.7.0-1ubuntu2+galaxybook1`. An existing different libcamera ABI/version is rejected rather than replaced silently. APT operations refuse package removal; exact-version development/Python dependencies can require an explicit matching-package upgrade first.

@@ -217,6 +217,8 @@ class FlagTests(unittest.TestCase):
     def test_new_components_and_pam_opt_in(self):
         result = self.parse(['--only', 'touchpad,fingerprint'])
         self.assertEqual(['fingerprint', 'touchpad'], result.stdout.splitlines())
+        result = self.parse(['--only', 'wifi'])
+        self.assertEqual(['wifi'], result.stdout.splitlines())
         result = self.parse(['--only', 'fingerprint', '--fingerprint-sddm'])
         self.assertEqual(0, result.returncode)
         self.assertNotEqual(0, self.parse(['--only', 'touchpad', '--fingerprint-sddm']).returncode)
