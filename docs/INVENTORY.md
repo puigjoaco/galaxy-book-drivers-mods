@@ -46,6 +46,11 @@ No microphone-specific modprobe, UCM, PipeWire, WirePlumber or local ALSA policy
 - The isolated-install report explicitly predates the later manual SDDM edit. Task context reports one `auth sufficient pam_fprintd.so max-tries=1 timeout=10` line before `@include common-auth`; this repo makes that edit opt-in. Detection/library loading were verified on hardware; enrollment, matching and PAM login were not verified by this implementation task.
 - Reference libinput override marks `keyd virtual keyboard` internal (`MatchUdevType=keyboard`, `AttrKeyboardIntegration=internal`), following keyd's FAQ. It restores the internal keyboard/touchpad association needed by disable-while-typing after logout/login. This repo preserves existing unrelated quirk stanzas.
 
+### Wi-Fi (2026-12-02)
+
+- Intel BE201 (`iwlmld`) on kernel 7.0.0-44-generic, associated with a Wi-Fi 7 mesh using multi-link operation (2.4 GHz + 5.5 GHz links). On 2026-12-01 the kernel logged `WARNING: drivers/net/wireless/intel/iwlwifi/mld/mlo.c:948 _iwl_mld_select_links` every few minutes and the laptop re-associated between mesh nodes (19:12, 19:22, 19:43, 19:48); each event froze real-time remote-desktop video until the next keyframe.
+- `/etc/modprobe.d/galaxybook-wifi.conf` sets `options iwlwifi disable_11be=1` (module parameter present in this kernel: "Disable EHT capabilities"). The laptop stays on Wi-Fi 6 at 5 GHz / 160 MHz. Remove the component to return to Wi-Fi 7.
+
 ## Validation performed for this repository
 
 - ShellCheck: all shell entry points/libraries and DKMS configs. DKMS-provided/consumed configuration variables are exempted only from its unused/unassigned-variable diagnostics.

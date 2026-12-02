@@ -8,7 +8,7 @@ CHANGED=0
 DRY_RUN=0
 FORCE=0
 FINGERPRINT_SDDM=0
-COMPONENTS=(camera libcamera speakers microphone fnkeys fingerprint touchpad)
+COMPONENTS=(camera libcamera speakers microphone fnkeys fingerprint touchpad wifi)
 SELECTED=("${COMPONENTS[@]}")
 log() { printf '%s\n' "$*"; }
 die() { log "ERROR: $*" >&2; exit 1; }
@@ -19,7 +19,7 @@ usage() {
     cat <<'HELP'
 Usage: sudo ./install.sh [--only COMPONENT] [--skip COMPONENT] [--dry-run] [--force]
        sudo ./uninstall.sh [same options]
-Components: camera, libcamera, speakers, microphone, fnkeys, fingerprint, touchpad
+Components: camera, libcamera, speakers, microphone, fnkeys, fingerprint, touchpad, wifi
 --fingerprint-sddm explicitly opts into SDDM fingerprint authentication (requires fingerprint).
 Repeat --only or --skip, or give comma-separated names. --force bypasses only DMI.
 --dry-run performs read-only probes and prints actions; it downloads/writes nothing.

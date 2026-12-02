@@ -223,6 +223,14 @@ merge_config() {
         file_put "$WORK/merged.conf" "$path" "$mode"
     fi
 }
+install_wifi() {
+    # Intel BE201 Wi-Fi 7 multi-link (MLO) on kernel 7.0.0-44 repeatedly hits
+    # iwlmld's link-selection WARNING and reconnects across mesh access points,
+    # freezing real-time streams. Wi-Fi 6 at 160 MHz keeps ample bandwidth.
+    file_text /etc/modprobe.d/galaxybook-wifi.conf '# galaxybook-linux: avoid unstable Wi-Fi 7 multi-link operation
+options iwlwifi disable_11be=1'
+    log 'Wi-Fi: Wi-Fi 7 multi-link disabled for iwlwifi. Takes effect after the next boot or Wi-Fi driver reload.'
+}
 install_fingerprint() {
     local revision=f0234b3d81c6f90e1808f2854c2e6a3e63836a3b
     local prefix=/opt/galaxybook-fprint/f0234b3/lib source="$WORK/libfprint" pid listing
