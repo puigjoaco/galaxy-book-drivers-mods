@@ -19,6 +19,8 @@ for ((i=${#SELECTED[@]}-1; i>=0; i--)); do
             if [[ -f $STATE/camera/services/galaxybook-intel-camera.service ]]; then run systemctl stop galaxybook-intel-camera.service; fi;;
         speakers)
             if [[ -f $STATE/speakers/services/max98390-hda-i2c-setup.service ]]; then run systemctl stop max98390-hda-i2c-setup.service; fi;;
+        microphone)
+            if [[ -f /etc/systemd/user/galaxybook-microphone.service ]]; then microphone_user_units stop; fi;;
         libcamera) rollback_libcamera;;
     esac
     if [[ -f $STATE/$component/dkms-owned ]]; then
@@ -40,6 +42,7 @@ for ((i=${#SELECTED[@]}-1; i>=0; i--)); do
     rollback_files
     run systemctl daemon-reload
     restore_services
+    if [[ $component == microphone ]]; then microphone_user_units daemon-reload; fi
     if [[ $component == fingerprint ]]; then run systemctl restart fprintd.service; fi
     if [[ $component == fnkeys ]]; then run systemd-hwdb update; run udevadm trigger --subsystem-match=input; fi
     if ((!DRY_RUN)); then rm -rf -- "${STATE:?}/${component:?}"; fi

@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-2.0-only
+[Unit]
+Description=Galaxy Book microphone voice processing
+Requires=pipewire.service pipewire-pulse.service
+Wants=wireplumber.service
+After=pipewire.service pipewire-pulse.service wireplumber.service
+PartOf=pipewire.service
+
+[Service]
+ExecStart=/usr/local/bin/galaxybook-microphone
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15

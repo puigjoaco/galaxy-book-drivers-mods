@@ -1,0 +1,147 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Own the voice filter and keep desktop mute/default selection coherent."""
+import contextlib
+import json
+import os
+import pathlib
+import re
+import selectors
+import signal
+import subprocess
+import time
+
+RAW = 'alsa_input.pci-0000_00_1f.3-platform-skl_hda_dsp_generic.HiFi__Mic1__source'
+HEADSET = RAW.replace('Mic1', 'Mic2')
+VOICE = 'galaxybook_voice'
+ARGS = pathlib.Path('/etc/galaxybook-microphone/echo-cancel.args')
+# pactl localizes JSON availability values and subscription messages too.
+AUDIO_ENV = {**os.environ, 'LC_ALL': 'C.UTF-8', 'LANGUAGE': 'C'}
+
+
+def pactl(*args):
+    return subprocess.check_output(['pactl', *args], text=True, timeout=10, env=AUDIO_ENV).strip()
+
+
+def configured_source():
+    """Return WirePlumber's remembered input choice, which outlives device removal."""
+    out = subprocess.run(['pw-metadata', '-n', 'default'], capture_output=True, text=True,
+                         timeout=10, env=AUDIO_ENV).stdout
+    match = re.search(r"key:'default\.configured\.audio\.source' value:'\{\s*\"name\":\s*\"([^\"]+)\"", out)
+    return match.group(1) if match else None
+
+
+def available(source):
+    ports = source.get('ports', [])
+    return not ports or any(p['availability'] != 'not available' for p in ports)
+
+
+class Policy:
+    def __init__(self):
+        self.mutes = None
+
+    def reconcile(self, sources, default, call=pactl, configured=None):
+        by_name = {s['name']: s for s in sources}
+        raw, voice = by_name.get(RAW), by_name.get(VOICE)
+        if not raw or not voice:
+            self.mutes = None
+            return
+        current = (raw['mute'], voice['mute'])
+        if self.mutes is None:
+            # A newly-created virtual node inherits the physical privacy state.
+            muted = current[0]
+        elif current[0] != self.mutes[0] and current[1] == self.mutes[1]:
+            muted = current[0]
+        elif current[1] != self.mutes[1] and current[0] == self.mutes[0]:
+            muted = current[1]
+        else:
+            # Concurrent conflicting changes must never unmute unexpectedly.
+            muted = any(current)
+        for name, state in zip((RAW, VOICE), current):
+            if state != muted:
+                call('set-source-mute', name, '1' if muted else '0')
+        self.mutes = (muted, muted)
+        headset = by_name.get(HEADSET)
+        # Only replace the built-in inputs; preserve USB/Bluetooth/user choices,
+        # including while a configured external input is temporarily absent.
+        builtin = (RAW, VOICE, HEADSET)
+        if default in builtin and configured in (None, *builtin):
+            target = HEADSET if headset and available(headset) else VOICE
+            if default != target:
+                call('set-default-source', target)
+
+
+def stop_process(process):
+    if process is not None and process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
+
+
+def main():
+    stopping = False
+
+    def stop(_signum, _frame):
+        nonlocal stopping
+        stopping = True
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    policy = Policy()
+    module = None
+    module_started = 0
+    subscriber = None
+    try:
+        # Subscribe before the first snapshot so no source/default changes are lost.
+        subscriber = subprocess.Popen(['pactl', 'subscribe'], stdout=subprocess.PIPE, env=AUDIO_ENV)
+        selector = selectors.DefaultSelector()
+        selector.register(subscriber.stdout, selectors.EVENT_READ)
+        args = ' '.join(line for line in ARGS.read_text().splitlines()
+                        if not line.lstrip().startswith('#'))
+        while not stopping:
+            sources = json.loads(pactl('-f', 'json', 'list', 'sources'))
+            raw_present = any(s['name'] == RAW for s in sources)
+            if raw_present and module is None:
+                module = subprocess.Popen(['pw-cli', '-m', 'load-module',
+                                           'libpipewire-module-echo-cancel', args],
+                                          stdout=subprocess.DEVNULL, env=AUDIO_ENV)
+                module_started = time.monotonic()
+            elif not raw_present and module is not None:
+                stop_process(module)
+                module = None
+                policy.mutes = None
+            elif module is not None and module.poll() is not None:
+                raise RuntimeError('Voice filter exited; see user service journal')
+            if (module is not None and time.monotonic() - module_started > 10
+                    and not any(s['name'] == VOICE for s in sources)):
+                raise RuntimeError('Voice source did not appear; inspect the AEC plugin/configuration')
+            policy.reconcile(sources, pactl('get-default-source'), configured=configured_source())
+            if subscriber.poll() is not None:
+                raise RuntimeError('PulseAudio event subscription disconnected')
+            # A periodic snapshot also recovers after card/profile recreation.
+            deadline = time.monotonic() + 1
+            while not stopping and time.monotonic() < deadline:
+                if not selector.select(timeout=max(0, deadline - time.monotonic())):
+                    break
+                # Queries create client events themselves. Ignore these or a
+                # snapshot would trigger the next snapshot without ever idling.
+                data = os.read(subscriber.stdout.fileno(), 65536)
+                if not data:
+                    raise RuntimeError('PulseAudio event subscription closed')
+                if any(token in data for token in
+                       (b' on source #', b' on server #', b' on card #')):
+                    break
+    finally:
+        # Hand default clients back before the virtual source disappears.
+        with contextlib.suppress(subprocess.SubprocessError, OSError):
+            if pactl('get-default-source') == VOICE:
+                pactl('set-default-source', RAW)
+        stop_process(module)
+        stop_process(subscriber)
+
+
+if __name__ == '__main__':
+    main()

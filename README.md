@@ -7,7 +7,7 @@ Reinstall the Linux hardware workarounds tested on the **Samsung Galaxy Book 960
 | Camera | Intel hardware ISP, Samsung tuning, on-demand `Samsung Intel Camera` at `/dev/video50`, upright 1080p output and exact V4L2 30/1 negotiation |
 | Alternative camera | Patched libcamera 0.7.0 software ISP, local OV02E10 profile, package holds and mode selector |
 | Speakers | Two signed MAX98390 DKMS modules, four amplifier enumeration and boot services |
-| Microphone | Standard Ubuntu SOF firmware, ALSA UCM, PipeWire and WirePlumber; no microphone-specific override was found |
+| Microphone | Galaxy Book Voice: WebRTC echo cancellation, noise suppression and high-pass; headset input preserved |
 | Fingerprint | Isolated, pinned community Egis SDCP libfprint driver; optional SDDM authentication |
 | Touchpad | Restore disable-while-typing pairing with the keyd virtual keyboard |
 | Fn keys | Settings, touchpad, keyboard backlight, microphone mute, Intel camera toggle and Fn-lock OSD |
@@ -96,7 +96,20 @@ The driver's upstream C file containing **Google Redrix DSP firmware tables** is
 
 The reference laptop also had an upstream-detection service that can automatically remove the driver. This repository installs a **diagnostic-only** version, reporting possible native support without deleting the workaround. Verify the kernel's complete Samsung codec integration and all speakers before removing DKMS.
 
-No custom microphone UCM, modprobe option, PipeWire policy or firmware replacement was found. Ubuntu's `alsa-ucm-conf` and `firmware-sof-signed` verified without package-file differences. Normal device/profile selection and the desktop mute state still apply; no private per-user audio state is reproduced.
+The `microphone` component adds **Galaxy Book Voice**, a mono 48 kHz input for calls and remote-desktop microphone forwarding. WebRTC uses the built-in speaker monitor as its echo reference, with noise suppression and a high-pass filter. Playback continues through the normal speakers. Extra automatic gain control is disabled so call applications can manage level. Stock SOF firmware, topology, equalizer and beamformer remain in place.
+
+A system-wide user service starts the filter with PipeWire at login. It replaces the built-in digital microphone as the default, keeps hardware and virtual-source mute states synchronized, and selects the analog headset microphone when its jack is available. Other explicitly selected inputs (USB/Bluetooth) are preserved. Default-following applications, including Porta, use the voice source; applications that saved a specific input may need **Galaxy Book Voice** selected once. Fn+F10 still invokes KDE's normal microphone mute shortcut. A physical key/LED check is recommended after installation.
+
+```sh
+sudo ./install.sh --only microphone
+# Activate in the desktop user's terminal without restarting any audio server:
+systemctl --user daemon-reload
+systemctl --user start galaxybook-microphone.service
+pactl get-default-source
+journalctl --user -u galaxybook-microphone.service
+```
+
+Installation does not restart audio services or interrupt a remote-desktop stream. Repeated installs preserve the rollback journal; a changed running helper/config is used after `systemctl --user restart galaxybook-microphone.service` (only this filter briefly stops). To use the raw digital microphone for diagnosis, stop this service first. Uninstall stops only the filter, returns its default input to the physical microphone, restores managed files, and leaves the audio servers running. Headset jack switching, audible echo cancellation and voice quality require hardware checks; configuration alone is not proof of those outcomes.
 
 ## Fn keys
 
