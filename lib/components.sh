@@ -91,8 +91,29 @@ install_speakers() {
     log 'Speakers will use the signed DKMS modules and I2C setup service after boot.'
 }
 install_microphone() {
-    packages firmware-sof-signed alsa-ucm-conf pipewire wireplumber alsa-utils
-    log 'Microphone: stock SOF firmware and ALSA UCM; no custom microphone configuration found or installed.'
+    packages firmware-sof-signed alsa-ucm-conf pipewire pipewire-bin pipewire-pulse wireplumber alsa-utils libspa-0.2-modules libpulse0 pulseaudio-utils python3
+    file_put "$REPO/config/microphone/echo-cancel.args" /etc/galaxybook-microphone/echo-cancel.args
+    file_put "$REPO/bin/galaxybook-microphone" /usr/local/bin/galaxybook-microphone 755
+    file_put "$REPO/config/microphone/galaxybook-microphone.service" /etc/systemd/user/galaxybook-microphone.service
+    link_put ../galaxybook-microphone.service /etc/systemd/user/pipewire.service.wants/galaxybook-microphone.service
+    log 'Microphone: Galaxy Book Voice (WebRTC echo cancellation, noise suppression and high-pass; no extra automatic gain).'
+    log 'Starts with PipeWire at login. To activate now: systemctl --user daemon-reload && systemctl --user start galaxybook-microphone.service'
+    log 'No audio server is restarted. Headset/USB/Bluetooth inputs remain selectable.'
+}
+# Only this filter is stopped; PipeWire, WirePlumber and applications keep running.
+microphone_user_units() {
+    local action=$1 runtime account mic_uid
+    for runtime in /run/user/[0-9]*; do
+        [[ -S $runtime/bus ]] || continue
+        mic_uid=${runtime##*/}
+        account=$(getent passwd "$mic_uid" | cut -d: -f1)
+        [[ -n $account ]] || continue
+        if [[ $action == daemon-reload ]]; then
+            run runuser -u "$account" -- env XDG_RUNTIME_DIR="$runtime" DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/bus" systemctl --user daemon-reload
+        else
+            run runuser -u "$account" -- env XDG_RUNTIME_DIR="$runtime" DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/bus" systemctl --user "$action" galaxybook-microphone.service
+        fi
+    done
 }
 install_fnkeys() {
     local file
