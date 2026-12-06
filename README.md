@@ -60,7 +60,9 @@ modinfo -F signer snd_hda_scodec_max98390
 
 ## Camera
 
-The Intel path combines Ubuntu's Canonical-signed IPU7 PSYS and v4l2loopback modules, the OEM Solutions Group IPU7/IPU6 PPAs, `icamerasrc`, `v4l2-relayd` and genuine Samsung OV02E10 tuning. A separate `/etc/camera/galaxybook-intel/` configuration preserves the packaged files. The service uses on-demand capture, rotates NV12 by 180 degrees, converts to YUY2 and exposes `/dev/video50` with `exclusive_caps=1`. An `ExecStartPost` ioctl helper normalizes `timeperframe` to **1/30**, fixing Chrome/PipeWire startup negotiation.
+The Intel path combines Ubuntu's Canonical-signed IPU7 PSYS and v4l2loopback modules, the OEM Solutions Group IPU7/IPU6 PPAs, `icamerasrc`, `v4l2-relayd` and genuine Samsung OV02E10 tuning. A separate `/etc/camera/galaxybook-intel/` configuration preserves the packaged files. The relay keeps the camera available to applications and starts the IPU7/`icamerasrc` pipeline only while a consumer streams. It rotates NV12 by 180 degrees, converts to YUY2 and exposes `/dev/video50` with `exclusive_caps=1`. An `ExecStartPost` ioctl helper normalizes `timeperframe` to **1/30**, fixing Chrome/PipeWire startup negotiation.
+
+The 2026-12-06 battery investigation measured **34.06% of one CPU core** while a remote client still had an active camera stream. Earlier service accounting was **1.955 CPU seconds over 26 minutes 40 seconds** (about **0.12%** of one core), consistent with on-demand idle operation. A fresh uninterrupted 60-second idle measurement remains pending until the client releases its camera stream while paused. See [the validation inventory](docs/INVENTORY.md) for the evidence and limits.
 
 The sensor DKMS package ports Intel's OV02E10 initialization/control correction from [ipu6-drivers commit 2107299b](https://github.com/intel/ipu6-drivers/commit/2107299b85dfc4e7ce666873a29fc8afe1961d03) onto the Linux 7.0 CCI driver. Explicit zero flip controls prevent stale libcamera flips from corrupting Intel-mode orientation/colour. This correction eliminated the observed right-side column stripes in the original camera work.
 
@@ -133,7 +135,7 @@ f24 = command(/usr/local/bin/galaxybook-touchpad-toggle)
 
 Existing unrelated settings are preserved and the exact original file is backed up. An incompatible existing F24 binding, duplicate section or configuration that does not match the internal `0001:0001` keyboard causes an error; resolve that conflict explicitly. If another keyd config also claims the internal keyboard, consolidate it yourself first. A new default file matches only the internal keyboard. `systemd-hwdb update` and the input udev trigger run after changes. Services take effect after boot.
 
-Fn+F11 controls the relay rather than blocking raw sensor access, and does nothing in libcamera mode. It is not a hardware privacy switch.
+Fn+F11 stops the Intel relay and creates `/run/galaxybook-camera-blocked`. Applications can check this marker to distinguish privacy blocking from an idle camera; the service refuses to start while it exists. `/dev/video50` and a cached PipeWire node can remain visible while blocked, so node presence alone is not a privacy signal. Toggling again removes the marker and restores the available, on-demand camera. Blocking resets at boot. Fn+F11 does nothing in libcamera mode and does not block direct raw sensor access; it is not a hardware privacy switch.
 
 The separate `touchpad` component merges this [keyd FAQ workaround](https://github.com/rvaiya/keyd#why-is-disable-while-typing-not-working) into `/etc/libinput/local-overrides.quirks`:
 
