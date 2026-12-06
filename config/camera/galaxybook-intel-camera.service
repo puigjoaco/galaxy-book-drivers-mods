@@ -2,6 +2,8 @@
 Description=Samsung OV02E10 Intel IPU7 on-demand camera
 After=systemd-logind.service
 ConditionPathExists=/etc/wireplumber/wireplumber.conf.d/80-galaxybook-intel-camera.conf
+# Fn+F11 remains off even if another caller tries to start the relay.
+ConditionPathExists=!/run/galaxybook-camera-blocked
 
 [Service]
 Type=simple
