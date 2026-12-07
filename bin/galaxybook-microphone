@@ -134,6 +134,14 @@ def main():
                 if any(token in data for token in
                        (b' on source #', b' on server #', b' on card #')):
                     break
+    except (subprocess.SubprocessError, RuntimeError):
+        # systemd stops the whole cgroup: subscriber EOF or a failed query can
+        # arrive before Python handles SIGTERM. Only a stop signal makes this
+        # clean; an unexpected audio/subscription failure must still restart us.
+        if not stopping:
+            time.sleep(0.2)
+        if not stopping:
+            raise
     finally:
         # Hand default clients back before the virtual source disappears.
         with contextlib.suppress(subprocess.SubprocessError, OSError):

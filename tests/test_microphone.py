@@ -1,5 +1,6 @@
 #!/usr/bin/python3
 # SPDX-License-Identifier: GPL-2.0-only
+import contextlib
 import importlib.machinery
 import importlib.util
 import pathlib
@@ -31,6 +32,80 @@ class MicrophoneTests(unittest.TestCase):
         self.calls.clear()
         self.policy.reconcile(state, default, lambda *args: self.calls.append(args))
         return self.calls
+
+    def run_subscription_failure(self, failure, stop_when=None):
+        handlers = {}
+        subscriber = Mock()
+        subscriber.poll.return_value = None
+        module = Mock()
+        module.poll.return_value = None
+        selector = Mock()
+        selector.select.return_value = [(None, None)]
+
+        def stop():
+            handlers[mic.signal.SIGTERM](None, None)
+
+        def query(*args):
+            if args == ('-f', 'json', 'list', 'sources'):
+                if failure == 'query':
+                    if stop_when == 'failure':
+                        stop()
+                    raise mic.subprocess.CalledProcessError(1, 'pactl')
+                if failure == 'disconnected':
+                    subscriber.poll.return_value = 1
+                    if stop_when == 'failure':
+                        stop()
+                return mic.json.dumps(sources())
+            return mic.VOICE if args == ('get-default-source',) else ''
+
+        def read(_fd, _size):
+            if stop_when == 'failure':
+                stop()
+            return b''
+
+        def grace(_seconds):
+            if stop_when == 'grace':
+                stop()
+
+        with contextlib.ExitStack() as stack:
+            for target, name, kwargs in [
+                (mic, 'pactl', {'side_effect': query}),
+                (mic, 'configured_source', {'return_value': None}),
+                (mic.ARGS.__class__, 'read_text', {'return_value': '{}'}),
+                (mic.subprocess, 'Popen', {'side_effect': [subscriber, module]}),
+                (mic.selectors, 'DefaultSelector', {'return_value': selector}),
+                (mic.os, 'read', {'side_effect': read}),
+                (mic.time, 'sleep', {'side_effect': grace}),
+                (mic.signal, 'signal', {'side_effect': lambda sig, fn: handlers.update({sig: fn})}),
+            ]:
+                stack.enter_context(patch.object(target, name, **kwargs))
+            try:
+                mic.main()
+            finally:
+                # Both normal stop and failure must still release the child.
+                if failure != 'disconnected':
+                    subscriber.terminate.assert_called_once()
+
+    def test_subscription_close_during_stop_is_clean(self):
+        self.run_subscription_failure('closed', stop_when='failure')
+
+    def test_stop_signal_after_subscription_failure_is_clean(self):
+        for failure in ('closed', 'disconnected', 'query'):
+            with self.subTest(failure=failure):
+                self.run_subscription_failure(failure, stop_when='grace')
+
+    def test_audio_server_query_failure_during_stop_is_clean(self):
+        self.run_subscription_failure('query', stop_when='failure')
+
+    def test_unexpected_subscription_failure_still_raises(self):
+        for failure in ('closed', 'disconnected'):
+            with self.subTest(failure=failure):
+                with self.assertRaisesRegex(RuntimeError, 'PulseAudio event subscription'):
+                    self.run_subscription_failure(failure)
+
+    def test_unexpected_audio_server_query_failure_still_raises(self):
+        with self.assertRaises(mic.subprocess.CalledProcessError):
+            self.run_subscription_failure('query')
 
     def test_client_query_events_do_not_trigger_more_snapshots(self):
         handlers = {}
