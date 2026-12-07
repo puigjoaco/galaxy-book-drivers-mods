@@ -62,7 +62,7 @@ modinfo -F signer snd_hda_scodec_max98390
 
 The Intel path combines Ubuntu's Canonical-signed IPU7 PSYS and v4l2loopback modules, the OEM Solutions Group IPU7/IPU6 PPAs, `icamerasrc`, `v4l2-relayd` and genuine Samsung OV02E10 tuning. A separate `/etc/camera/galaxybook-intel/` configuration preserves the packaged files. The relay keeps the camera available to applications and starts the IPU7/`icamerasrc` pipeline only while a consumer streams. It rotates NV12 by 180 degrees, converts to YUY2 and exposes `/dev/video50` with `exclusive_caps=1`. An `ExecStartPost` ioctl helper normalizes `timeperframe` to **1/30**, fixing Chrome/PipeWire startup negotiation.
 
-The 2026-12-06 battery investigation measured **34.06% of one CPU core** while a remote client still had an active camera stream. Earlier service accounting was **1.955 CPU seconds over 26 minutes 40 seconds** (about **0.12%** of one core), consistent with on-demand idle operation. A fresh uninterrupted 60-second idle measurement remains pending until the client releases its camera stream while paused. See [the validation inventory](docs/INVENTORY.md) for the evidence and limits.
+The 2026-12-06 battery investigation measured **34.06% of one CPU core** while a remote client still had an active camera stream. Earlier service accounting was **1.955 CPU seconds over 26 minutes 40 seconds** (about **0.12%** of one core), consistent with on-demand idle operation. With no camera client, a 60-second check on 2026-12-06 found the relay stopped and using no CPU. See [the validation inventory](docs/INVENTORY.md) for the evidence and limits.
 
 The sensor DKMS package ports Intel's OV02E10 initialization/control correction from [ipu6-drivers commit 2107299b](https://github.com/intel/ipu6-drivers/commit/2107299b85dfc4e7ce666873a29fc8afe1961d03) onto the Linux 7.0 CCI driver. Explicit zero flip controls prevent stale libcamera flips from corrupting Intel-mode orientation/colour. This correction eliminated the observed right-side column stripes in the original camera work.
 
@@ -111,7 +111,7 @@ pactl get-default-source
 journalctl --user -u galaxybook-microphone.service
 ```
 
-Installation does not restart audio services or interrupt a remote-desktop stream. Repeated installs preserve the rollback journal; a changed running helper/config is used after `systemctl --user restart galaxybook-microphone.service` (only this filter briefly stops). To use the raw digital microphone for diagnosis, stop this service first. Uninstall stops only the filter, returns its default input to the physical microphone, restores managed files, and leaves the audio servers running. Headset jack switching, audible echo cancellation and voice quality require hardware checks; configuration alone is not proof of those outcomes.
+Installation does not restart audio services or interrupt a remote-desktop stream. Repeated installs preserve the rollback journal; a changed running helper/config is used after `systemctl --user restart galaxybook-microphone.service` (only this filter briefly stops). To use the raw digital microphone for diagnosis, stop this service first. Uninstall stops only the filter, returns its default input to the physical microphone, restores managed files, and leaves the audio servers running. Headset jack switching still requires a hardware check. Echo cancellation and voice clarity passed one listening test with speaker playback on 2026-12-06 (see [the validation inventory](docs/INVENTORY.md)).
 
 ## Fn keys
 
